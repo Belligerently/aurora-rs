@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" width="700" alt="Aurora RS"></p>
+
 # aurora-rs
 
 Write apps for [AuroraOS](https://github.com/TeamAuroraOS/AuroraOS) in Rust.
