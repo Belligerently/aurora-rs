@@ -1,0 +1,8 @@
+# AuroraOS apps run on the 3DS's ARM9 (ARM946E-S, ARMv5TE). Rust's prebuilt
+# ARMv5TE library is used for core and alloc only; the C runtime is linked in
+# by tools/aurora-rs.py.
+[build]
+target = "armv5te-unknown-linux-gnueabi"
+
+[target.armv5te-unknown-linux-gnueabi]
+rustflags = ["-C", "target-cpu=arm946e-s", "-C", "relocation-model=static"]
