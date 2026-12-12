@@ -272,3 +272,235 @@ unsafe extern "C" {
     pub fn shutdown(fd: c_int, how: c_int) -> c_int;
     pub fn close(fd: c_int) -> c_int;
 }
+
+// ---- aurora_3d.h and aurora_2d.h ----
+//
+// Plain data shared with the safe modules is defined there (`math::Vec3`,
+// `math::Mat4`, `g3d::Camera`, `g3d::Vertex`, `g3d::Body`, `g2d::Rect`,
+// `g2d::Camera`, `g2d::Anim`); every one is `#[repr(C)]` and checked against
+// devkitARM's sizes.
+
+pub use crate::g2d::{Anim as G2dAnim, Camera as G2dCamera, Rect as G2dRect};
+pub use crate::g3d::{Body as G3dBody, Camera as G3dCamera, Vertex as G3dVertex};
+pub use crate::math::{Mat4, Vec3};
+
+pub enum G3dMesh {}
+pub enum G3dTexture {}
+pub enum G3dModel {}
+pub enum G3dAnimator {}
+pub enum G3dWorld {}
+pub enum G2dTilemap {}
+
+/// `G3dBlend`: a 1-byte enum in C, an `int` as an argument.
+pub type G3dBlend = c_int;
+pub const G3D_OPAQUE: G3dBlend = 0;
+pub const G3D_CUTOUT: G3dBlend = 1;
+pub const G3D_ALPHA: G3dBlend = 2;
+pub const G3D_ADD: G3dBlend = 3;
+
+pub const G2D_FLIP_X: c_int = 1;
+pub const G2D_FLIP_Y: c_int = 2;
+pub const G2D_TILE_FLIP_X: u16 = 0x8000;
+pub const G2D_TILE_FLIP_Y: u16 = 0x4000;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct G3dHit {
+    pub t: f32,
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct G2dSprite {
+    pub texture: *const G3dTexture,
+    pub src: G2dRect,
+    pub x: f32,
+    pub y: f32,
+    pub origin_x: f32,
+    pub origin_y: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub angle: f32,
+    pub color: u32,
+    pub alpha: c_int,
+    pub flip: c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct G2dSheet {
+    pub texture: *const G3dTexture,
+    pub frame_w: c_int,
+    pub frame_h: c_int,
+    pub columns: c_int,
+    pub count: c_int,
+    pub margin: c_int,
+    pub spacing: c_int,
+}
+
+const _: () = {
+    use core::mem::{offset_of, size_of};
+    assert!(size_of::<G3dVertex>() == 36 && offset_of!(G3dVertex, color) == 20);
+    assert!(size_of::<G3dCamera>() == 52 && offset_of!(G3dCamera, focus) == 48);
+    assert!(size_of::<G3dBody>() == 44 && offset_of!(G3dBody, on_ground) == 40);
+    assert!(size_of::<G3dHit>() == 28 && size_of::<Mat4>() == 64 && size_of::<Vec3>() == 12);
+    assert!(size_of::<G2dSprite>() == 60 && offset_of!(G2dSprite, color) == 48);
+    assert!(size_of::<G2dSheet>() == 28 && size_of::<G2dAnim>() == 16 && offset_of!(G2dAnim, looping) == 12);
+    assert!(size_of::<G2dCamera>() == 24 && size_of::<G2dRect>() == 16);
+};
+
+unsafe extern "C" {
+    // Maths
+    pub fn vec3_length(a: Vec3) -> f32;
+    pub fn vec3_normalize(a: Vec3) -> Vec3;
+    pub fn mat4_identity() -> Mat4;
+    pub fn mat4_mul(a: Mat4, b: Mat4) -> Mat4;
+    pub fn mat4_translate(x: f32, y: f32, z: f32) -> Mat4;
+    pub fn mat4_scale(x: f32, y: f32, z: f32) -> Mat4;
+    pub fn mat4_rotate_x(r: f32) -> Mat4;
+    pub fn mat4_rotate_y(r: f32) -> Mat4;
+    pub fn mat4_rotate_z(r: f32) -> Mat4;
+    pub fn mat4_rotate(axis: Vec3, r: f32) -> Mat4;
+    pub fn mat4_transform(position: Vec3, rotation: Vec3, scale: Vec3) -> Mat4;
+    pub fn mat4_inverse(m: Mat4) -> Mat4;
+    pub fn mat4_apply(m: Mat4, p: Vec3) -> Vec3;
+    pub fn mat4_apply_dir(m: Mat4, d: Vec3) -> Vec3;
+    pub fn sinf(x: f32) -> f32;
+    pub fn cosf(x: f32) -> f32;
+    pub fn tanf(x: f32) -> f32;
+    pub fn atan2f(y: f32, x: f32) -> f32;
+    pub fn sqrtf(x: f32) -> f32;
+    pub fn powf(x: f32, y: f32) -> f32;
+    pub fn floorf(x: f32) -> f32;
+    pub fn ceilf(x: f32) -> f32;
+    pub fn fmodf(x: f32, y: f32) -> f32;
+
+    // Meshes
+    pub fn g3d_mesh_new(v: *const G3dVertex, nv: c_int, idx: *const u16, ni: c_int) -> *mut G3dMesh;
+    pub fn g3d_mesh_update(m: *mut G3dMesh, v: *const G3dVertex, first: c_int, count: c_int) -> bool;
+    pub fn g3d_mesh_free(m: *mut G3dMesh);
+    pub fn g3d_mesh_texture(m: *mut G3dMesh, t: *const G3dTexture);
+    pub fn g3d_mesh_blend(m: *mut G3dMesh, b: G3dBlend);
+    pub fn g3d_mesh_alpha(m: *mut G3dMesh, alpha: c_int);
+    pub fn g3d_mesh_triangles(m: *const G3dMesh) -> c_int;
+    pub fn g3d_mesh_cull(m: *mut G3dMesh, cull: bool);
+    pub fn g3d_mesh_lighting(m: *mut G3dMesh, lit: bool);
+    pub fn g3d_mesh_cube(size: f32, color: u32) -> *mut G3dMesh;
+    pub fn g3d_mesh_box(w: f32, h: f32, d: f32, color: u32) -> *mut G3dMesh;
+    pub fn g3d_mesh_plane(w: f32, d: f32, color: u32, repeat: f32) -> *mut G3dMesh;
+    pub fn g3d_mesh_sphere(radius: f32, segments: c_int, color: u32) -> *mut G3dMesh;
+
+    // Light
+    pub fn g3d_light(towards: Vec3, ambient: f32);
+    pub fn g3d_light_color(light: u32, ambient: u32);
+    pub fn g3d_debug_view(view: c_int);
+    pub fn g3d_shade(color: u32, normal: Vec3) -> u32;
+
+    // Textures
+    pub fn g3d_texture_load(path: *const c_char) -> *mut G3dTexture;
+    pub fn g3d_texture_from_image(img: *const GfxImage) -> *mut G3dTexture;
+    pub fn g3d_texture_free(t: *mut G3dTexture);
+    pub fn g3d_texture_smooth(t: *mut G3dTexture, smooth: bool);
+    pub fn g3d_texture_repeat(t: *mut G3dTexture, repeat: bool);
+    pub fn g3d_texture_width(t: *const G3dTexture) -> c_int;
+    pub fn g3d_texture_height(t: *const G3dTexture) -> c_int;
+    pub fn g3d_target_new(w: c_int, h: c_int) -> *mut G3dTexture;
+
+    // Models
+    pub fn g3d_model_load(path: *const c_char) -> *mut G3dModel;
+    pub fn g3d_model_load_memory(data: *const c_void, size: usize) -> *mut G3dModel;
+    pub fn g3d_model_free(m: *mut G3dModel);
+    pub fn g3d_model_mesh_count(m: *const G3dModel) -> c_int;
+    pub fn g3d_model_mesh(m: *const G3dModel, i: c_int) -> *mut G3dMesh;
+    pub fn g3d_model_bounds(m: *const G3dModel, min: *mut Vec3, max: *mut Vec3);
+    pub fn g3d_model_triangles(m: *const G3dModel) -> c_int;
+    pub fn g3d_model_node_count(m: *const G3dModel) -> c_int;
+    pub fn g3d_model_node_name(m: *const G3dModel, node: c_int) -> *const c_char;
+    pub fn g3d_model_node_find(m: *const G3dModel, name: *const c_char) -> c_int;
+    pub fn g3d_model_node_matrix(m: *const G3dModel, node: c_int) -> Mat4;
+
+    // Animation
+    pub fn g3d_model_clip_count(m: *const G3dModel) -> c_int;
+    pub fn g3d_model_clip_name(m: *const G3dModel, clip: c_int) -> *const c_char;
+    pub fn g3d_model_clip_length(m: *const G3dModel, clip: c_int) -> f32;
+    pub fn g3d_model_clip_find(m: *const G3dModel, name: *const c_char) -> c_int;
+    pub fn g3d_animator_new(m: *const G3dModel) -> *mut G3dAnimator;
+    pub fn g3d_animator_free(a: *mut G3dAnimator);
+    pub fn g3d_animator_play(a: *mut G3dAnimator, clip: c_int, looping: bool, fade: f32);
+    pub fn g3d_animator_speed(a: *mut G3dAnimator, speed: f32);
+    pub fn g3d_animator_update(a: *mut G3dAnimator, seconds: f32);
+    pub fn g3d_animator_clip(a: *const G3dAnimator) -> c_int;
+    pub fn g3d_animator_time(a: *const G3dAnimator) -> f32;
+    pub fn g3d_animator_done(a: *const G3dAnimator) -> bool;
+    pub fn g3d_animator_node_matrix(a: *const G3dAnimator, node: c_int) -> Mat4;
+    pub fn g3d_draw_animator(a: *const G3dAnimator, transform: *const Mat4);
+
+    // Frames
+    pub fn g3d_init() -> bool;
+    pub fn g3d_error() -> *const c_char;
+    pub fn g3d_background(top: u32, bottom: u32);
+    pub fn g3d_begin(cam: *const G3dCamera);
+    pub fn g3d_begin_target(target: *mut G3dTexture, cam: *const G3dCamera);
+    pub fn g3d_draw(m: *const G3dMesh, transform: *const Mat4);
+    pub fn g3d_draw_tinted(m: *const G3dMesh, transform: *const Mat4, color: u32, alpha: c_int);
+    pub fn g3d_draw_model(m: *const G3dModel, transform: *const Mat4);
+    pub fn g3d_sprite(t: *const G3dTexture, x: f32, y: f32, w: f32, h: f32);
+    pub fn g3d_sprite_part(t: *const G3dTexture, sx: c_int, sy: c_int, sw: c_int, sh: c_int, x: f32, y: f32, w: f32, h: f32, alpha: c_int);
+    pub fn g3d_end() -> bool;
+    pub fn g3d_project(world: Vec3, x: *mut f32, y: *mut f32) -> bool;
+    pub fn g3d_stereo(strength: f32);
+    pub fn g3d_stereo_on() -> bool;
+    pub fn g3d_eye_count() -> c_int;
+    pub fn g3d_select_eye(eye: c_int);
+    pub fn g3d_stats(draws: *mut c_int, triangles: *mut c_int, gpu_us: *mut c_int);
+    pub fn g3d_culled() -> c_int;
+
+    // Collision
+    pub fn g3d_world_new() -> *mut G3dWorld;
+    pub fn g3d_world_free(w: *mut G3dWorld);
+    pub fn g3d_world_add_mesh(w: *mut G3dWorld, m: *const G3dMesh, transform: *const Mat4) -> bool;
+    pub fn g3d_world_add_model(w: *mut G3dWorld, m: *const G3dModel, transform: *const Mat4) -> bool;
+    pub fn g3d_world_add_box(w: *mut G3dWorld, min: Vec3, max: Vec3) -> bool;
+    pub fn g3d_world_triangles(w: *const G3dWorld) -> c_int;
+    pub fn g3d_world_ray(w: *mut G3dWorld, from: Vec3, to: Vec3, hit: *mut G3dHit) -> bool;
+    pub fn g3d_world_ground(w: *mut G3dWorld, at: Vec3, up: f32, down: f32, height: *mut f32) -> bool;
+    pub fn g3d_world_push_sphere(w: *mut G3dWorld, centre: *mut Vec3, radius: f32) -> bool;
+    pub fn g3d_body_move(b: *mut G3dBody, w: *mut G3dWorld, walk: Vec3, accel: f32, seconds: f32);
+
+    // 2D
+    pub fn g2d_begin(s: Screen) -> bool;
+    pub fn g2d_begin_target(target: *mut G3dTexture) -> bool;
+    pub fn g2d_background(color: u32);
+    pub fn g2d_end() -> bool;
+    pub fn g2d_texture_load(path: *const c_char) -> *mut G3dTexture;
+    pub fn g2d_texture_from_image(img: *const GfxImage) -> *mut G3dTexture;
+    pub fn g2d_layer(layer: c_int);
+    pub fn g2d_blend(mode: G3dBlend);
+    pub fn g2d_camera(cam: *const G2dCamera);
+    pub fn g2d_to_screen(x: f32, y: f32, sx: *mut f32, sy: *mut f32);
+    pub fn g2d_to_world(sx: f32, sy: f32, x: *mut f32, y: *mut f32);
+    pub fn g2d_image(t: *const G3dTexture, x: f32, y: f32);
+    pub fn g2d_image_part(t: *const G3dTexture, src: G2dRect, x: f32, y: f32);
+    pub fn g2d_image_scaled(t: *const G3dTexture, src: G2dRect, x: f32, y: f32, w: f32, h: f32);
+    pub fn g2d_sprite(t: *const G3dTexture) -> G2dSprite;
+    pub fn g2d_draw(s: *const G2dSprite);
+    pub fn g2d_rect(x: f32, y: f32, w: f32, h: f32, color: u32, alpha: c_int);
+    pub fn g2d_rect_gradient(x: f32, y: f32, w: f32, h: f32, top: u32, bottom: u32, alpha: c_int);
+    pub fn g2d_rect_outline(x: f32, y: f32, w: f32, h: f32, width: f32, color: u32, alpha: c_int);
+    pub fn g2d_line(x0: f32, y0: f32, x1: f32, y1: f32, width: f32, color: u32, alpha: c_int);
+    pub fn g2d_print(font: GfxFont, x: f32, y: f32, color: u32, fmt: *const c_char, ...) -> f32;
+    pub fn g2d_text(font: GfxFont, x: f32, y: f32, scale: f32, color: u32, alpha: c_int, text: *const c_char) -> f32;
+    pub fn g2d_sheet(t: *const G3dTexture, frame_w: c_int, frame_h: c_int) -> G2dSheet;
+    pub fn g2d_sheet_frame(s: *const G2dSheet, frame: c_int) -> G2dRect;
+    pub fn g2d_anim_frame(a: *const G2dAnim, seconds: f32) -> c_int;
+    pub fn g2d_anim_done(a: *const G2dAnim, seconds: f32) -> bool;
+    pub fn g2d_tilemap_new(tiles: *const G2dSheet, w: c_int, h: c_int) -> *mut G2dTilemap;
+    pub fn g2d_tilemap_free(m: *mut G2dTilemap);
+    pub fn g2d_tilemap_set(m: *mut G2dTilemap, x: c_int, y: c_int, tile: c_int);
+    pub fn g2d_tilemap_get(m: *const G2dTilemap, x: c_int, y: c_int) -> c_int;
+    pub fn g2d_tilemap_fill(m: *mut G2dTilemap, tiles: *const u16);
+    pub fn g2d_tilemap_draw(m: *const G2dTilemap, x: f32, y: f32);
+    pub fn g2d_stats(quads: *mut c_int, batches: *mut c_int);
+}

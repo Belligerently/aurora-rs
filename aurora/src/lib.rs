@@ -26,8 +26,11 @@ pub use alloc::{borrow::ToOwned, boxed::Box, format, string::String, string::ToS
 pub mod camera;
 pub mod console;
 pub mod fs;
+pub mod g2d;
+pub mod g3d;
 mod gfx;
 mod input;
+pub mod math;
 pub mod music;
 pub mod net;
 mod platform;

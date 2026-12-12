@@ -41,6 +41,9 @@ A panic shows its message and where it happened, then waits for A.
 | `aurora::music` | streamed `.qoa` songs: play, pause, fade, seek, loop points |
 | `aurora::net` | joining Wi-Fi, `resolve`, `ping`, HTTP and HTTPS `get`/`post`/`request`, `download` of any size with progress, `Stream` for big replies, `TcpStream`, `accept_one`, `UdpSocket` |
 | `aurora::system` | the date and time, the battery, Old or New 3DS, the user's name, language and accent colour, power off and reboot, the app's folder |
+| `aurora::g3d` | 3D on the top screen: `Mesh` (cubes, boxes, planes, spheres, your own triangles), glTF and .g3d `Model`s with their nodes, `Animator` for skins and clips, `Texture`s and render targets, light, a HUD on top, stereoscopic 3D, and collision (`World` rays, ground, and a walking `Body`) |
+| `aurora::g2d` | 2D drawn by the GPU on either screen: images, `Sprite`s that turn, scale, flip and tint, `Sheet`s and `Anim`s, `Tilemap`s, layers, additive blending, a scrolling and zooming camera, shapes and text |
+| `aurora::math` | `Vec3`, `Mat4`, and `sin`, `cos`, `sqrt` and the other float functions `core` leaves out |
 | `aurora::camera` | the front and back cameras: frames, drawing them, saving a .bmp |
 | `aurora::console` | where the console is, its colours, and the cursor |
 | `aurora::sys` | the raw C API, for anything the safe modules don't cover |
@@ -48,9 +51,19 @@ A panic shows its message and where it happened, then waits for A.
 Errors are `aurora::Error`, which says what failed and why ("cannot read
 /no/such/file: No such file or directory").
 
+A frame borrows what it draws, so the compiler won't let a mesh or texture be
+freed before the frame that uses it is drawn:
+
+```rust
+let mut frame = g3d::begin(&camera)?;
+frame.draw(&cube, &Mat4::rotate_y(spin));
+frame.text(Font::Small, 8.0, 8.0, Color::WHITE, "HUD"); // 2D on top
+frame.end()?;
+```
+
 **Status: young.** It runs on a real Old 3DS (AuroraOS Beta 9). Not covered
-yet: the GPU's 2D and 3D APIs (`aurora_2d.h`, `aurora_3d.h`), video, and
-Aurora Menu plugins; `aurora::sys` is the way to them until then.
+yet: video, JSON and Aurora Menu plugins; `aurora::sys` is the way to them
+until then.
 
 ## Setting up
 
@@ -74,7 +87,7 @@ Copy the `.bin` to `SD:/Aurora/Apps/C/` and open it from the Home Menu. An
 icon (`*.icon` or a 32x32 `icon.png`) and a `romfs/` folder in the app's folder
 are picked up as with `aurcc.py`. `--aurora` can also come from `AURORA`.
 
-Two examples:
+Three examples:
 
 - `examples/hello` bounces a square, shows the buttons you hold, and panics
   on SELECT so you can see what that looks like.
@@ -82,6 +95,11 @@ Two examples:
   buttons, Circle Pad, C-stick and touchscreen, the system, and files and the
   network (writing, reading and listing files, joining Wi-Fi, a ping and an
   HTTPS request).
+- `examples/gpu` walks a ball round a 3D world of crates (it collides and
+  climbs) with a HUD and a label that follows the pyramid, while the bottom
+  screen bounces hundreds of GPU sprites over a tilemap and sets off
+  animated sparks where you touch. Its textures are drawn in code, so it
+  needs no files.
 
 ```sh
 python3 tools/aurora-rs.py build examples/tour --aurora ~/AuroraOS -o RustTour.bin

@@ -4,6 +4,7 @@ use crate::{Error, Result, c_text, sys};
 use core::ffi::c_int;
 
 /// A 0xRRGGBB colour. Image pixels also carry alpha in the top byte.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub struct Color(pub u32);
 
@@ -183,6 +184,9 @@ pub fn present() {
 pub struct Image(*mut sys::GfxImage);
 
 impl Image {
+    pub(crate) fn raw(&self) -> *const sys::GfxImage {
+        self.0
+    }
     fn made(p: *mut sys::GfxImage) -> Result<Image> {
         if p.is_null() { Err(Error::from_c(unsafe { sys::gfx_image_error() }, "could not load the image")) } else { Ok(Image(p)) }
     }

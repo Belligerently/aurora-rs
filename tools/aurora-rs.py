@@ -108,7 +108,7 @@ def cmd_build(a) -> int:
 
         elf, payload = work / (name + ".elf"), work / (name + ".payload")
         aurcc.run([aurcc.find_tool(aurcc.CC), *aurcc.ARCH, "-T", aurcc.LINKER_SCRIPT, "-nostartfiles", "-nostdlib",
-                   "-Wl,--gc-sections", "-Wl,--build-id=none", "-Wl,--no-warn-rwx-segments",
+                   "-Wl,--gc-sections", "-Wl,--build-id=none", "-Wl,--no-warn-rwx-segments", "-Wl,--no-warn-execstack",
                    "-Wl,--no-enum-size-warning", f"-Wl,-Map,{work / (name + '.map')}", head_o, *runtime,
                    "-Wl,--start-group", lib, "-lc", "-lm", "-lgcc", "-Wl,--end-group", "-o", elf], a.verbose)
         aurcc.run([aurcc.find_tool(aurcc.OBJCOPY), "-O", "binary", elf, payload], a.verbose)

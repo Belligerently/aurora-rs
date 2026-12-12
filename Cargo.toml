@@ -1,5 +1,5 @@
 [workspace]
-members = ["aurora", "examples/hello", "examples/tour"]
+members = ["aurora", "examples/hello", "examples/tour", "examples/gpu"]
 resolver = "3"
 
 [profile.dev]
