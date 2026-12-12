@@ -6,12 +6,13 @@ extern crate alloc;
 use alloc::sync::Arc;
 use aurora::g2d::{self, Atlas, Rect};
 use aurora::g3d::Texture;
+use aurora::ui::{self, List, Theme, Ui};
 use aurora::{fs, log, net, system, *};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 aurora::main!(main);
 
-const PAGES: [&str; 5] = ["Drawing", "Input", "System", "Files & network", "Memory"];
+const PAGES: [&str; 6] = ["Drawing", "Input", "System", "Files & network", "Memory", "Controls"];
 const BG: Color = Color::rgb(16, 18, 24);
 const DIM: Color = Color::rgb(169, 175, 188);
 
@@ -24,10 +25,23 @@ struct Tour {
     chunks: Vec<Vec<u8>>,
     atlas: Option<(Texture, Vec<Rect>)>,
     note: String,
+    c: Controls,
+}
+
+#[derive(Default)]
+struct Controls {
+    tab: usize,
+    taps: u32,
+    sound: bool,
+    light: bool,
+    volume: f32,
+    list: List,
+    picked: String,
+    answer: String,
 }
 
 fn main() {
-    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new(), chunks: Vec::new(), atlas: None, note: String::new() };
+    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new(), chunks: Vec::new(), atlas: None, note: String::new(), c: Controls { sound: true, volume: 0.6, ..Default::default() } };
     let counter = Arc::clone(&t.frames);
     let _ = c_stick(); // turns on ZL, ZR and the C-stick on a New 3DS
     while app_loop() {
@@ -52,7 +66,8 @@ fn main() {
             1 => input(),
             2 => system_page(&t),
             3 => files_and_net(&mut t, down),
-            _ => memory(&mut t, down),
+            4 => memory(&mut t, down),
+            _ => controls(&mut t.c),
         }
         top.print(10, 222, Font::Small, DIM, &format!("{} fps   START quits", fps()));
     }
@@ -268,4 +283,62 @@ fn build_atlas() -> aurora::Result<(Texture, Vec<Rect>)> {
         rects.push(atlas.add(&px, size, size).ok_or(aurora::Error("the atlas is full".into()))?);
     }
     Ok((atlas.build()?, rects))
+}
+
+const FRUIT: [&str; 14] = [
+    "Apple", "Banana", "Cherry", "Date", "Elderberry", "Fig", "Grape", "Honeydew", "Kiwi", "Lemon", "Mango", "Nectarine", "Orange", "Pear",
+];
+
+fn controls(c: &mut Controls) {
+    let theme = if c.light { Theme::light() } else { Theme::system() };
+    let ui = Ui::with_theme(Screen::Bottom, theme);
+    ui.clear();
+    ui.tabs(&["Buttons", "List", "Message"], &mut c.tab);
+    match c.tab {
+        0 => {
+            if ui.button(16, 40, 136, 36, "Tap me") {
+                c.taps += 1;
+            }
+            if ui.button_primary(168, 40, 136, 36, "Main choice") {
+                c.taps += 10;
+            }
+            ui.toggle(16, 86, 288, "Sound", &mut c.sound);
+            ui.toggle(16, 120, 288, "Light theme", &mut c.light);
+            ui.note(16, 160, &format!("Volume {}%", (c.volume * 100.0) as i32));
+            ui.slider(28, 174, 264, &mut c.volume);
+            ui.progress(16, 210, 288, 12, c.volume);
+        }
+        1 => {
+            if let Some(i) = c.list.show(&ui, 16, 38, 288, 192, &FRUIT) {
+                c.picked = format!("Picked {}", FRUIT[i]);
+            }
+        }
+        _ => {
+            ui.centered(60, Font::Regular, "A message box waits for a choice.");
+            if ui.button_primary(60, 100, 200, 40, "Delete save...") {
+                let i = ui::message_with(
+                    &theme,
+                    "Delete your save?",
+                    "Your 3 stars and best time on every level will be gone. This can't be undone.",
+                    &["Delete", "Keep"],
+                );
+                c.answer = format!("You chose {}", ["Delete", "Keep"][i]);
+            }
+            if ui.button(60, 152, 200, 36, "Just a note") {
+                ui::message_with(&theme, "Saved", "Your game was saved.", &[]);
+                c.answer = "Closed the note".into();
+            }
+        }
+    }
+    let top = Screen::Top;
+    let lines = [
+        format!("Taps: {}", c.taps),
+        format!("Sound {}, {} theme", if c.sound { "on" } else { "off" }, if c.light { "light" } else { "dark" }),
+        format!("Volume {:.2}", c.volume),
+        format!("List: {} (row {}, Up/Down and A work too)", if c.picked.is_empty() { "nothing yet" } else { &c.picked }, c.list.selected + 1),
+        format!("Message: {}", if c.answer.is_empty() { "not shown yet" } else { &c.answer }),
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        top.print(20, 50 + i as i32 * 24, Font::Regular, Color::WHITE, l);
+    }
 }

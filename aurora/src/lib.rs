@@ -38,6 +38,7 @@ mod platform;
 pub mod sound;
 pub mod sys;
 pub mod system;
+pub mod ui;
 
 pub use gfx::*;
 pub use input::*;
