@@ -67,6 +67,16 @@ frame.end()?;
 yet: video, JSON and Aurora Menu plugins; `aurora::sys` is the way to them
 until then.
 
+**Versions.** The current release is **0.0.1**; the SDK grows a step at a
+time, and what changed in each is in [CHANGELOG.md](CHANGELOG.md). A new app
+depends on the release it was made with:
+
+```toml
+aurora = { git = "https://github.com/Belligerently/aurora-rs", tag = "v0.0.1" }
+```
+
+Change the tag to move an app to a newer release, then run `cargo update -p aurora`.
+
 ## Setting up
 
 You need:

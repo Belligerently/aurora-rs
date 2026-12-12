@@ -13,6 +13,7 @@ from pathlib import Path
 
 TARGET = "armv5te-unknown-linux-gnueabi"
 REPO = "https://github.com/Belligerently/aurora-rs"
+TAG = "v0.0.1"   # the release new apps depend on
 
 CARGO_TOML = """\
 [package]
@@ -24,7 +25,7 @@ edition = "2024"
 crate-type = ["staticlib"]
 
 [dependencies]
-aurora = {{ git = "{repo}" }}
+aurora = {{ git = "{repo}", tag = "{tag}" }}
 
 [profile.dev]
 panic = "abort"
@@ -73,7 +74,7 @@ def cmd_new(a) -> int:
     crate = "".join(c if c.isalnum() else "-" for c in name).strip("-").lower() or "app"
     (root / "src").mkdir(parents=True)
     (root / ".cargo").mkdir()
-    (root / "Cargo.toml").write_text(CARGO_TOML.format(crate=crate, repo=REPO))
+    (root / "Cargo.toml").write_text(CARGO_TOML.format(crate=crate, repo=REPO, tag=TAG))
     (root / ".cargo" / "config.toml").write_text(CARGO_CONFIG.format(target=TARGET))
     (root / "src" / "lib.rs").write_text(LIB_RS.format(name=name))
     (root / ".gitignore").write_text("/target\n*.bin\n")
