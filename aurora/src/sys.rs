@@ -76,6 +76,15 @@ pub const SOL_SOCKET: c_int = 1;
 pub const SO_RCVTIMEO: c_int = 20;
 pub const SO_SNDTIMEO: c_int = 21;
 pub const SHUT_RDWR: c_int = 2;
+pub const MSG_DONTWAIT: c_int = 0x40;
+pub const SO_LINGER: c_int = 13;
+
+#[repr(C)]
+pub struct linger {
+    pub l_onoff: c_int,
+    pub l_linger: c_int,
+}
+pub const EAGAIN: c_int = 11;
 pub const SEEK_SET: c_int = 0;
 pub const SEEK_CUR: c_int = 1;
 pub const SEEK_END: c_int = 2;
@@ -208,6 +217,7 @@ unsafe extern "C" {
     // The network
     pub fn net_available() -> bool;
     pub fn net_connect() -> bool;
+    pub fn net_on_wait(f: Option<extern "C" fn(u32)>);
     pub fn net_connected() -> bool;
     pub fn net_error() -> *const c_char;
     pub fn net_address() -> *const c_char;

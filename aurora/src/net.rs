@@ -17,6 +17,27 @@ pub fn connect() -> Result<()> {
     if unsafe { sys::net_connect() } { Ok(()) } else { Err(error("cannot join the network")) }
 }
 
+struct WaitFn(core::cell::Cell<Option<fn(u32)>>);
+// Apps run on one core with interrupts masked.
+unsafe impl Sync for WaitFn {}
+static ON_WAIT: WaitFn = WaitFn(core::cell::Cell::new(None));
+
+extern "C" fn wait_trampoline(ms: u32) {
+    if let Some(f) = ON_WAIT.0.get() {
+        f(ms)
+    }
+}
+
+/// Called about ten times a second while a network call waits (joining
+/// Wi-Fi takes about 25 seconds the first time), with the milliseconds waited
+/// so far. It may draw and `present()`, and read the buttons with `scan()`,
+/// but not use the network or play sounds. None: the screens keep their last
+/// frame meanwhile.
+pub fn on_wait(f: Option<fn(u32)>) {
+    ON_WAIT.0.set(f);
+    unsafe { sys::net_on_wait(f.map(|_| wait_trampoline as extern "C" fn(u32))) }
+}
+
 /// Asks the Wi-Fi chip whether the link is still up.
 pub fn connected() -> bool {
     unsafe { sys::net_connected() }
@@ -237,6 +258,21 @@ impl Fd {
     }
 }
 
+impl Fd {
+    fn nonblocking(&self, what: &str, f: impl FnOnce(c_int) -> isize) -> Result<Option<usize>> {
+        unsafe { *sys::__errno() = 0 };
+        let n = f(self.0);
+        if n >= 0 {
+            return Ok(Some(n as usize));
+        }
+        match unsafe { *sys::__errno() } {
+            sys::EAGAIN => Ok(None),
+            0 => Err(Error(what.into())),
+            e => Err(Error(format!("{what}: {}", from_c(unsafe { sys::strerror(e) })))),
+        }
+    }
+}
+
 impl Drop for Fd {
     fn drop(&mut self) {
         unsafe { sys::close(self.0) };
@@ -261,6 +297,19 @@ impl TcpStream {
             (n >= 0).then_some(n as usize)
         })
     }
+    /// Reads what has arrived without waiting: None when nothing has yet,
+    /// Some(0) once the other side has closed.
+    pub fn try_read(&mut self, buf: &mut [u8]) -> Result<Option<usize>> {
+        self.0.nonblocking("cannot read from the connection", |fd| unsafe {
+            sys::recv(fd, buf.as_mut_ptr() as *mut c_void, buf.len(), sys::MSG_DONTWAIT)
+        })
+    }
+    /// Sends what fits in the send buffer now: None when it is full.
+    pub fn try_write(&mut self, data: &[u8]) -> Result<Option<usize>> {
+        self.0.nonblocking("cannot send on the connection", |fd| unsafe {
+            sys::send(fd, data.as_ptr() as *const c_void, data.len(), sys::MSG_DONTWAIT)
+        })
+    }
     pub fn write_all(&mut self, mut data: &[u8]) -> Result<()> {
         while !data.is_empty() {
             let n = c_call(|| "cannot send on the connection".into(), || {
@@ -277,6 +326,14 @@ impl TcpStream {
     }
     pub fn set_write_timeout(&self, ms: Option<u32>) -> Result<()> {
         self.0.timeout(sys::SO_SNDTIMEO, ms)
+    }
+    /// Drops the connection at once with a reset, discarding what is still on
+    /// its way. Dropping it closes it politely instead, which can make the next
+    /// `connect` wait up to 4 seconds while a server is still sending.
+    pub fn abort(self) {
+        let l = sys::linger { l_onoff: 1, l_linger: 0 };
+        let len = core::mem::size_of::<sys::linger>() as u32;
+        unsafe { sys::setsockopt(self.0.0, sys::SOL_SOCKET, sys::SO_LINGER, (&l as *const sys::linger).cast(), len) };
     }
     /// Ends the connection both ways now, before it is dropped.
     pub fn shutdown(&self) {
