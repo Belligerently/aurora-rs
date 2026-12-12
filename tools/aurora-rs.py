@@ -77,7 +77,7 @@ def cmd_new(a) -> int:
     (root / ".cargo" / "config.toml").write_text(CARGO_CONFIG.format(target=TARGET))
     (root / "src" / "lib.rs").write_text(LIB_RS.format(name=name))
     (root / ".gitignore").write_text("/target\n*.bin\n")
-    print(f"Made {root}. Build it with:\n  python3 {Path(__file__).name} build {root} --aurora PATH-TO-AuroraOS")
+    print(f"Made {root}. Build it with:\n  python3 {sys.argv[0]} build {root} --aurora PATH-TO-AuroraOS")
     return 0
 
 
