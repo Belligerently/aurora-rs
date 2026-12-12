@@ -26,15 +26,31 @@ Your Rust code is linked with the AuroraOS SDK's C runtime, the same one
 underneath, and the result is an ordinary `AURC` app for `SD:/Aurora/Apps/C`.
 It builds on **stable Rust**: no nightly, and no changes to AuroraOS.
 
-Apps are `#![no_std]` with `alloc`, so `Vec`, `String`, `Box`, `format!` and
-the rest of `core` and `alloc` work, and memory comes from the runtime's 16 MB
-heap. A panic shows its message and where it happened, then waits for A.
+Apps are `#![no_std]` with `alloc`, so `Vec`, `String`, `Box`, `Arc`,
+`format!` and the rest of `core` and `alloc` work, and memory comes from the
+runtime's 16 MB heap. `print!` and `println!` write to the on-screen console.
+A panic shows its message and where it happened, then waits for A.
 
-**Status: early.** It runs on a real Old 3DS (AuroraOS Beta 9), but the
-`aurora` crate covers only the basics so far: the frame loop, buttons, both
-screens, colours, fonts, text, rectangles, the frame rate, time and the
-console. The rest of `aurora_app.h` (touch, the circle pad, GPU 2D and 3D,
-sound, files, sockets, romfs, the camera) is next.
+## What's in the crate
+
+| | |
+|--|--|
+| `aurora::*` | `app_loop()`, `fps()`, `delta()`, `millis()`; `Screen` with every drawing call (pixels, rectangles, rounded and see-through ones, gradients, lines, circles, triangles, text in five fonts, images, the framebuffer); `Image` (PNG, JPEG, BMP); `Keys`, `keys_down()`/`held()`/`up()`, `touch()`, `circle_pad()`, `c_stick()`; `print!`, `println!` |
+| `aurora::fs` | `read`, `write`, `read_to_string`, `read_dir`, `create_dir`, `remove_file`, `remove_dir`, `rename`, `exists`, and `File` for a piece at a time, on the SD card and in romfs |
+| `aurora::sound` | `Sound::load("romfs:/jump.wav")`, `play()`, `play_volume()`, a looping music voice |
+| `aurora::music` | streamed `.qoa` songs: play, pause, fade, seek, loop points |
+| `aurora::net` | joining Wi-Fi, `resolve`, `ping`, HTTP and HTTPS `get`/`post`/`request`, `download` of any size with progress, `Stream` for big replies, `TcpStream`, `accept_one`, `UdpSocket` |
+| `aurora::system` | the date and time, the battery, Old or New 3DS, the user's name, language and accent colour, power off and reboot, the app's folder |
+| `aurora::camera` | the front and back cameras: frames, drawing them, saving a .bmp |
+| `aurora::console` | where the console is, its colours, and the cursor |
+| `aurora::sys` | the raw C API, for anything the safe modules don't cover |
+
+Errors are `aurora::Error`, which says what failed and why ("cannot read
+/no/such/file: No such file or directory").
+
+**Status: young.** It runs on a real Old 3DS (AuroraOS Beta 9). Not covered
+yet: the GPU's 2D and 3D APIs (`aurora_2d.h`, `aurora_3d.h`), video, and
+Aurora Menu plugins; `aurora::sys` is the way to them until then.
 
 ## Setting up
 
@@ -58,11 +74,17 @@ Copy the `.bin` to `SD:/Aurora/Apps/C/` and open it from the Home Menu. An
 icon (`*.icon` or a 32x32 `icon.png`) and a `romfs/` folder in the app's folder
 are picked up as with `aurcc.py`. `--aurora` can also come from `AURORA`.
 
-`examples/hello` bounces a square, shows the buttons you hold, and panics on
-SELECT so you can see what that looks like:
+Two examples:
+
+- `examples/hello` bounces a square, shows the buttons you hold, and panics
+  on SELECT so you can see what that looks like.
+- `examples/tour` has four pages (L and R): drawing with the stylus, the
+  buttons, Circle Pad, C-stick and touchscreen, the system, and files and the
+  network (writing, reading and listing files, joining Wi-Fi, a ping and an
+  HTTPS request).
 
 ```sh
-python3 tools/aurora-rs.py build examples/hello --aurora ~/AuroraOS -o RustHello.bin
+python3 tools/aurora-rs.py build examples/tour --aurora ~/AuroraOS -o RustTour.bin
 ```
 
 ## How it works
@@ -79,14 +101,14 @@ The `aurora` crate supplies what a `no_std` program needs from the platform:
 an allocator over `malloc`, the panic handler, and the C `main` (through
 `aurora::main!`). Apps abort on panic, so it also defines the three unwinding
 routines that Rust's prebuilt library names, which keeps GCC's unwinder out.
+ARMv5TE has no atomic instructions, and Rust's Linux library would do atomics
+through the Linux kernel; an app runs on one core with interrupts masked, so
+the crate's own `__sync_*` routines do them as plain reads and writes.
 
-Known gaps:
-
-- `Arc` and other atomics call Linux's helpers and don't work yet. The ARM9
-  runs apps on one core with interrupts off, so plain versions will do.
-- Rust's Linux build uses 4-byte enums and devkitARM sizes them to fit. That
-  doesn't matter for calls, where they travel as `int`s, but bindings for C
-  structs with enums in them must use the C sizes.
+devkitARM's C makes enums as small as their values allow (`Screen` is one
+byte), where Rust's Linux build uses four. Calls don't mind, since small
+arguments travel in a register either way, but a C struct with an enum in it
+needs the C size on the Rust side.
 
 ## License
 
