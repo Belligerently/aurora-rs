@@ -413,6 +413,7 @@ unsafe extern "C" {
     pub fn g3d_texture_from_image(img: *const GfxImage) -> *mut G3dTexture;
     pub fn g3d_texture_free(t: *mut G3dTexture);
     pub fn g3d_texture_smooth(t: *mut G3dTexture, smooth: bool);
+    pub fn g3d_texture_from_tiled(data: *const u8, bytes: u32, w: u32, h: u32, img_w: u32, img_h: u32, levels: u32) -> *mut G3dTexture;
     pub fn g3d_texture_repeat(t: *mut G3dTexture, repeat: bool);
     pub fn g3d_texture_width(t: *const G3dTexture) -> c_int;
     pub fn g3d_texture_height(t: *const G3dTexture) -> c_int;

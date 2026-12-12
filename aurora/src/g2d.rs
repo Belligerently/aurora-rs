@@ -41,6 +41,30 @@ pub fn texture_from_image(img: &Image) -> Result<Texture> {
     texture_from(unsafe { sys::g2d_texture_from_image(img.raw()) }, || "cannot make a texture".into())
 }
 
+/// A texture straight from pixels, without the smaller copies (mipmaps) the
+/// others carry, so it takes only `w * h * 4` bytes: for atlases built while
+/// running. `w` and `h` are powers of two from 8 to 1024; `pixels` is `w * h`
+/// long, across then down. Drawn smoothed; `set_smooth(false)` for sharp.
+pub fn texture_from_pixels(pixels: &[Color], w: i32, h: i32) -> Result<Texture> {
+    let pow2 = |n: i32| (8..=1024).contains(&n) && n & (n - 1) == 0;
+    if !pow2(w) || !pow2(h) || pixels.len() != (w * h) as usize {
+        return Err(error("texture_from_pixels needs powers of two from 8 to 1024, and w * h pixels"));
+    }
+    let (w, h) = (w as usize, h as usize);
+    let mut tiled = crate::vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            // The GPU's order: 8 x 8 tiles, Z-order inside.
+            let mo = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
+            let t = (((y >> 3) * (w >> 3) + (x >> 3)) * 64 + mo) * 4;
+            let c = pixels[y * w + x].0;
+            tiled[t..t + 4].copy_from_slice(&[(c >> 24) as u8, c as u8, (c >> 8) as u8, (c >> 16) as u8]);
+        }
+    }
+    let t = unsafe { sys::g3d_texture_from_tiled(tiled.as_ptr(), tiled.len() as u32, w as u32, h as u32, w as u32, h as u32, 0) };
+    texture_from(t, || "cannot make a texture".into())
+}
+
 fn texture_from(t: *mut sys::G3dTexture, what: impl FnOnce() -> crate::String) -> Result<Texture> {
     if t.is_null() { Err(error(&what())) } else { Ok(Texture::own(t)) }
 }
