@@ -1,5 +1,5 @@
 //! Ready-made controls for the touchscreen: buttons, toggles, tabs, sliders,
-//! progress bars, lists and message boxes, in the user's accent colour.
+//! progress bars, lists, message boxes and a keyboard, in the user's accent colour.
 //!
 //! ```ignore
 //! use aurora::ui::{self, Ui};
@@ -25,7 +25,7 @@
 //! a frame, after `app_loop()`. They work on either screen; only the bottom
 //! one takes touch.
 
-use crate::{Color, Font, Keys, Screen, String, Touch, Vec, app_loop, keys_down, system, touch};
+use crate::{Color, Font, Keys, Screen, String, Touch, Vec, app_loop, vec, keys_down, millis, system, touch};
 
 
 /// The colours controls are drawn in.
@@ -430,4 +430,254 @@ pub fn wrap(text: &str, font: Font, width: i32) -> Vec<String> {
         out.push(line);
     }
     out
+}
+
+/// What a [`keyboard`] is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// Letters, numbers and symbols.
+    Text,
+    /// The same, shown as dots; the last letter typed shows for a moment.
+    Password,
+    /// A number pad: digits, `.` and `-`, for ports, addresses and amounts.
+    Number,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Key {
+    Char(char),
+    Shift,
+    Back,
+    Space,
+    Done,
+    Page(Page),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Page {
+    Letters,
+    Numbers,
+    Symbols,
+    Pad,
+}
+
+/// One row of keys: each with its width in half-keys.
+fn rows(page: Page, upper: bool) -> [Vec<(Key, i32)>; 4] {
+    let chars = |s: &str| -> Vec<(Key, i32)> {
+        s.chars().map(|c| (Key::Char(if upper { c.to_ascii_uppercase() } else { c }), 2)).collect()
+    };
+    let with = |mut v: Vec<(Key, i32)>, first: (Key, i32), last: (Key, i32)| {
+        v.insert(0, first);
+        v.push(last);
+        v
+    };
+    let bottom = |page: Page| vec![(Key::Page(page), 4), (Key::Space, 10), (Key::Char('.'), 2), (Key::Done, 4)];
+    match page {
+        Page::Letters => [
+            chars("qwertyuiop"),
+            chars("asdfghjkl"),
+            with(chars("zxcvbnm"), (Key::Shift, 3), (Key::Back, 3)),
+            bottom(Page::Numbers),
+        ],
+        Page::Numbers => [
+            chars("1234567890"),
+            chars("-/:;()$&@\""),
+            with(chars(",?!'_*"), (Key::Page(Page::Symbols), 4), (Key::Back, 4)),
+            bottom(Page::Letters),
+        ],
+        Page::Symbols => [
+            chars("[]{}#%^+=~"),
+            chars("\\|<>`"),
+            with(chars(",?!'_*"), (Key::Page(Page::Numbers), 4), (Key::Back, 4)),
+            bottom(Page::Letters),
+        ],
+        Page::Pad => [
+            vec![(Key::Char('1'), 5), (Key::Char('2'), 5), (Key::Char('3'), 5), (Key::Back, 5)],
+            vec![(Key::Char('4'), 5), (Key::Char('5'), 5), (Key::Char('6'), 5), (Key::Char('-'), 5)],
+            vec![(Key::Char('7'), 5), (Key::Char('8'), 5), (Key::Char('9'), 5), (Key::Char('.'), 5)],
+            vec![(Key::Char('0'), 10), (Key::Done, 10)],
+        ],
+    }
+}
+
+/// Asks for text with a keyboard on the bottom screen, starting from `text`.
+/// Returns what was typed when Done (or START) is pressed, or None for
+/// Cancel. B deletes, and holding it or the delete key keeps deleting. The
+/// top screen stays as it was, so the app can say there what the text is for.
+///
+/// ```ignore
+/// if let Some(name) = ui::keyboard("Your name", "", ui::Kind::Text) {
+///     // ...
+/// }
+/// ```
+pub fn keyboard(prompt: &str, text: &str, kind: Kind) -> Option<String> {
+    keyboard_with(&Theme::system(), prompt, text, kind, None)
+}
+
+/// The same in a theme of your own, and at most `max` characters long.
+pub fn keyboard_with(theme: &Theme, prompt: &str, text: &str, kind: Kind, max: Option<usize>) -> Option<String> {
+    let s = Screen::Bottom;
+    let t = theme;
+    let mut text = String::from(text);
+    let mut page = if kind == Kind::Number { Page::Pad } else { Page::Letters };
+    // Shift for the next letter, or on until tapped again (a double tap).
+    let (mut shift, mut caps) = (false, false);
+    let mut last_shift = 0u32;
+    // When the last letter of a password was typed, to show it for a moment.
+    let mut typed_at = 0u32;
+    // When deleting started, and the next repeat, while it is held.
+    let mut held_since: Option<u32> = None;
+    let mut next_repeat = 0u32;
+    // Wait for the stylus to lift, so the tap that opened this doesn't type.
+    let mut armed = !touch().held;
+    let (gap, top, key_h) = (4, 64, 40);
+    loop {
+        if !app_loop() {
+            return None;
+        }
+        let ui = Ui::with_theme(s, *t);
+        let now = millis();
+        let keys = rows(page, shift || caps);
+        let mut pressed: Option<Key> = None;
+        let mut back_held = crate::keys_held().contains(Keys::B);
+
+        ui.clear();
+        // The prompt, Cancel and the text so far.
+        s.print(10, 9, Font::Small, t.dim, prompt);
+        let cancel = ui.button(248, 4, 66, 22, "Cancel") && armed;
+        s.round_rect(6, 30, 308, 28, 6, t.panel);
+        let shown: String = match kind {
+            Kind::Password => {
+                let n = text.chars().count();
+                let mut v: String = core::iter::repeat_n('*', n).collect();
+                if n > 0 && now.wrapping_sub(typed_at) < 1000 {
+                    v.pop();
+                    v.push(text.chars().last().unwrap());
+                }
+                v
+            }
+            _ => text.clone(),
+        };
+        // Show the end of the text when it is too wide.
+        let mut start = 0;
+        let chars: Vec<char> = shown.chars().collect();
+        let mut visible: String = shown.clone();
+        while Font::Regular.width(&visible) > 288 && start < chars.len() {
+            start += 1;
+            visible = chars[start..].iter().collect();
+        }
+        s.print(14, 37, Font::Regular, t.text, &visible);
+        let tw = Font::Regular.width(&visible);
+        if (now / 500).is_multiple_of(2) {
+            s.rect(15 + tw, 35, 2, 18, t.accent);
+        }
+
+        // The keys.
+        for (r, row) in keys.iter().enumerate() {
+            let units: i32 = row.iter().map(|k| k.1).sum();
+            let unit = 312 * 10 / 20; // a half-key, times 10
+            let mut x = (3120 - units * unit) / 2 + 40; // times 10, centred, from x = 4
+            let y = top + r as i32 * (key_h + gap);
+            for &(key, u) in row {
+                let (x0, x1) = (x / 10, (x + u * unit) / 10);
+                let (kx, kw) = (x0 + gap / 2, x1 - x0 - gap);
+                x += u * unit;
+                let down = ui.touch.held_in(kx - gap / 2, y - gap / 2, kw + gap, key_h + gap);
+                if armed && ui.touch.tapped(kx - gap / 2, y - gap / 2, kw + gap, key_h + gap) {
+                    pressed = Some(key);
+                }
+                if key == Key::Back && down && armed {
+                    back_held = true;
+                }
+                let special = !matches!(key, Key::Char(_) | Key::Space);
+                let lit = key == Key::Shift && (shift || caps);
+                let (fill, ink) = if key == Key::Done || lit {
+                    (if down { mix(t.accent, t.background, 80) } else { t.accent }, t.on_accent)
+                } else if down {
+                    (t.edge, t.text)
+                } else if special {
+                    (mix(t.panel, t.edge, 128), t.text)
+                } else {
+                    (t.panel, t.text)
+                };
+                s.round_rect(kx, y, kw, key_h, 6, fill);
+                let mut buf = [0u8; 4];
+                let label: &str = match key {
+                    Key::Char(c) => c.encode_utf8(&mut buf),
+                    Key::Shift => if caps { "CAPS" } else { "shift" },
+                    Key::Back => "del",
+                    Key::Space => "space",
+                    Key::Done => "Done",
+                    Key::Page(Page::Letters) => "ABC",
+                    Key::Page(Page::Numbers) => "123",
+                    Key::Page(Page::Symbols) => "#+=",
+                    Key::Page(Page::Pad) => "",
+                };
+                let font = if (matches!(key, Key::Char(_)) && page != Page::Pad) || key == Key::Done { Font::Bold } else if special || key == Key::Space { Font::Small } else { Font::Title };
+                let fh = match font {
+                    Font::Title => 20,
+                    Font::Small => 11,
+                    _ => 14,
+                };
+                s.print(kx + (kw - font.width(label)) / 2, y + (key_h - fh) / 2, font, ink, label);
+            }
+        }
+        if !ui.touch.held {
+            armed = true;
+        }
+        if cancel {
+            crate::scan();
+            return None;
+        }
+        if ui.keys.contains(Keys::START) {
+            pressed = Some(Key::Done);
+        }
+
+        // Deleting: once at first, then over and over while held.
+        if back_held {
+            match held_since {
+                None => {
+                    held_since = Some(now);
+                    next_repeat = now.wrapping_add(450);
+                    text.pop();
+                }
+                Some(_) if now.wrapping_sub(next_repeat) < 0x8000_0000 => {
+                    next_repeat = now.wrapping_add(60);
+                    text.pop();
+                }
+                _ => {}
+            }
+        } else {
+            held_since = None;
+        }
+
+        let room = max.is_none_or(|m| text.chars().count() < m);
+        match pressed {
+            Some(Key::Char(c)) if room => {
+                text.push(c);
+                typed_at = now;
+                if shift && !caps {
+                    shift = false;
+                }
+            }
+            Some(Key::Space) if room => text.push(' '),
+            Some(Key::Shift) => {
+                if caps {
+                    caps = false;
+                    shift = false;
+                } else if shift && now.wrapping_sub(last_shift) < 400 {
+                    caps = true;
+                } else {
+                    shift = !shift;
+                }
+                last_shift = now;
+            }
+            Some(Key::Page(p)) => page = p,
+            Some(Key::Done) => {
+                crate::scan();
+                return Some(text);
+            }
+            _ => {}
+        }
+    }
 }

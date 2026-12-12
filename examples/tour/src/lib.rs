@@ -50,6 +50,9 @@ struct Controls {
     list: List,
     picked: String,
     answer: String,
+    name: String,
+    password: String,
+    port: String,
 }
 
 fn main() {
@@ -311,7 +314,7 @@ fn controls(c: &mut Controls) {
     let theme = if c.light { Theme::light() } else { Theme::system() };
     let ui = Ui::with_theme(Screen::Bottom, theme);
     ui.clear();
-    ui.tabs(&["Buttons", "List", "Message"], &mut c.tab);
+    ui.tabs(&["Buttons", "List", "Message", "Keys"], &mut c.tab);
     match c.tab {
         0 => {
             if ui.button(16, 40, 136, 36, "Tap me") {
@@ -329,6 +332,24 @@ fn controls(c: &mut Controls) {
         1 => {
             if let Some(i) = c.list.show(&ui, 16, 38, 288, 192, &FRUIT) {
                 c.picked = format!("Picked {}", FRUIT[i]);
+            }
+        }
+        3 => {
+            ui.centered(44, Font::Regular, "Type with the stylus; B deletes.");
+            if ui.button_primary(40, 72, 240, 36, "Your name")
+                && let Some(n) = ui::keyboard_with(&theme, "Your name", &c.name, ui::Kind::Text, Some(24))
+            {
+                c.name = n;
+            }
+            if ui.button(40, 120, 240, 36, "A password")
+                && let Some(p) = ui::keyboard_with(&theme, "A password (not saved)", "", ui::Kind::Password, Some(32))
+            {
+                c.password = p;
+            }
+            if ui.button(40, 168, 240, 36, "A port number")
+                && let Some(p) = ui::keyboard_with(&theme, "Port, 1 to 65535", &c.port, ui::Kind::Number, Some(5))
+            {
+                c.port = p;
             }
         }
         _ => {
@@ -355,9 +376,12 @@ fn controls(c: &mut Controls) {
         format!("Volume {:.2}", c.volume),
         format!("List: {} (row {}, Up/Down and A work too)", if c.picked.is_empty() { "nothing yet" } else { &c.picked }, c.list.selected + 1),
         format!("Message: {}", if c.answer.is_empty() { "not shown yet" } else { &c.answer }),
+        format!("Name: {}", if c.name.is_empty() { "-" } else { &c.name }),
+        format!("Password: {} characters, {}", c.password.chars().count(), if c.password.is_empty() { "none yet".into() } else { format!("starts with {}", c.password.chars().next().unwrap()) }),
+        format!("Port: {}", match c.port.parse::<u16>() { Ok(p) if p > 0 => format!("{p}"), _ if c.port.is_empty() => "-".into(), _ => format!("{} is not a port", c.port) }),
     ];
     for (i, l) in lines.iter().enumerate() {
-        top.print(20, 50 + i as i32 * 24, Font::Regular, Color::WHITE, l);
+        top.print(20, 46 + i as i32 * 21, Font::Regular, Color::WHITE, l);
     }
 }
 
