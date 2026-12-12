@@ -4,12 +4,14 @@
 extern crate alloc;
 
 use alloc::sync::Arc;
-use aurora::{fs, net, system, *};
+use aurora::g2d::{self, Atlas, Rect};
+use aurora::g3d::Texture;
+use aurora::{fs, log, net, system, *};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 aurora::main!(main);
 
-const PAGES: [&str; 4] = ["Drawing", "Input", "System", "Files & network"];
+const PAGES: [&str; 5] = ["Drawing", "Input", "System", "Files & network", "Memory"];
 const BG: Color = Color::rgb(16, 18, 24);
 const DIM: Color = Color::rgb(169, 175, 188);
 
@@ -19,10 +21,13 @@ struct Tour {
     paint: Vec<(i32, i32)>,
     files: Vec<String>,
     net: Vec<String>,
+    chunks: Vec<Vec<u8>>,
+    atlas: Option<(Texture, Vec<Rect>)>,
+    note: String,
 }
 
 fn main() {
-    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new() };
+    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new(), chunks: Vec::new(), atlas: None, note: String::new() };
     let counter = Arc::clone(&t.frames);
     let _ = c_stick(); // turns on ZL, ZR and the C-stick on a New 3DS
     while app_loop() {
@@ -46,7 +51,8 @@ fn main() {
             0 => drawing(&mut t),
             1 => input(),
             2 => system_page(&t),
-            _ => files_and_net(&mut t, down),
+            3 => files_and_net(&mut t, down),
+            _ => memory(&mut t, down),
         }
         top.print(10, 222, Font::Small, DIM, &format!("{} fps   START quits", fps()));
     }
@@ -169,4 +175,97 @@ fn files_and_net(t: &mut Tour, down: Keys) {
     for (i, l) in t.files.iter().chain(t.net.iter()).enumerate() {
         top.print(20, 72 + i as i32 * 15, Font::Small, Color::WHITE, l);
     }
+}
+
+fn memory(t: &mut Tour, down: Keys) {
+    if down.contains(Keys::A) {
+        let mut v = Vec::new();
+        if v.try_reserve_exact(1 << 20).is_ok() {
+            v.resize(1 << 20, 1u8);
+            t.chunks.push(v);
+            log!("kept another 1 MB, {} in all", t.chunks.len());
+            t.note = format!("Kept {} MB", t.chunks.len());
+        } else {
+            t.note = "No room for another 1 MB".into();
+        }
+    }
+    if down.contains(Keys::B) {
+        t.chunks.clear();
+        log!("let go of the kept memory");
+        t.note = "Let go of the kept memory".into();
+    }
+    if down.contains(Keys::X) {
+        t.note = match build_atlas() {
+            Ok((tex, rects)) => {
+                log!("built a 128 x 128 atlas of {} pictures", rects.len());
+                let n = format!("Packed {} pictures into one 128 x 128 texture", rects.len());
+                t.atlas = Some((tex, rects));
+                n
+            }
+            Err(e) => format!("Atlas: {e}"),
+        };
+    }
+    if down.contains(Keys::Y) {
+        log::clear();
+        log!("log cleared");
+        t.note = "Cleared the log".into();
+    }
+    if down.contains(Keys::SELECT) {
+        log!("asking for 64 MB on purpose");
+        let big: Vec<u8> = vec![7; 64 << 20]; // more than the heap: stops the app
+        t.note = format!("{}", big[1]);
+    }
+
+    let h = system::heap();
+    let top = Screen::Top;
+    top.print(20, 44, Font::Regular, Color::WHITE, &format!("{h}"));
+    let bar = 360 * h.used as i64 / h.total as i64;
+    top.rect(20, 68, 360, 10, Color::rgb(44, 48, 60));
+    top.rect(20, 68, bar as i32, 10, system::accent());
+    top.print(20, 84, Font::Small, DIM, "A keep 1 MB   B let go   X atlas   Y clear log   SELECT run out");
+    top.print(20, 100, Font::Small, Color::WHITE, &t.note);
+    top.print(20, 120, Font::Small, DIM, &log::path());
+    let text = fs::read_to_string(&log::path()).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, l) in lines.iter().skip(lines.len().saturating_sub(5)).enumerate() {
+        top.print(20, 136 + i as i32 * 15, Font::Small, Color::WHITE, l);
+    }
+
+    if let Some((tex, rects)) = &t.atlas {
+        if let Ok(mut f) = g2d::begin(Screen::Bottom) {
+            f.rect(0.0, 0.0, 320.0, 240.0, BG, 255);
+            f.image_scaled(tex, g2d::rect(0, 0, 128, 128), 32.0, 40.0, 128.0, 128.0);
+            for (i, r) in rects.iter().enumerate() {
+                let x = 180.0 + (i % 4) as f32 * 34.0;
+                let y = 40.0 + (i / 4) as f32 * 34.0;
+                f.image_part(tex, *r, x, y);
+            }
+            let _ = f.end();
+        }
+        Screen::Bottom.print(32, 176, Font::Small, DIM, "The atlas, and each picture drawn from it");
+    } else {
+        Screen::Bottom.print(8, 8, Font::Small, DIM, "X builds an atlas.");
+    }
+}
+
+/// Twelve small pictures made in code, packed into one texture.
+fn build_atlas() -> aurora::Result<(Texture, Vec<Rect>)> {
+    let mut atlas = Atlas::new(128, 128)?;
+    let mut rects = Vec::new();
+    for i in 0..12i32 {
+        let size = 32 - (i % 4) * 4;
+        let hue = [Color::rgb(232, 116, 116), Color::rgb(116, 173, 232), Color::rgb(161, 193, 129), Color::rgb(222, 193, 132)][(i % 4) as usize];
+        let mut px = vec![Color(0); (size * size) as usize];
+        for y in 0..size {
+            for x in 0..size {
+                let (dx, dy) = (x * 2 - size + 1, y * 2 - size + 1);
+                let inside = if i / 4 == 0 { dx * dx + dy * dy <= size * size } else if i / 4 == 1 { true } else { dx.abs() + dy.abs() <= size };
+                if inside {
+                    px[(y * size + x) as usize] = Color(hue.0 | 0xFF00_0000);
+                }
+            }
+        }
+        rects.push(atlas.add(&px, size, size).ok_or(aurora::Error("the atlas is full".into()))?);
+    }
+    Ok((atlas.build()?, rects))
 }

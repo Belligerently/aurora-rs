@@ -255,6 +255,8 @@ unsafe extern "C" {
     pub fn memalign(align: usize, n: usize) -> *mut c_void;
     pub fn realloc(p: *mut c_void, n: usize) -> *mut c_void;
     pub fn free(p: *mut c_void);
+    pub fn mallinfo() -> MallInfo;
+    pub fn setvbuf(f: *mut FILE, buf: *mut c_char, mode: c_int, size: usize) -> c_int;
     pub fn __errno() -> *mut c_int;
     pub fn strerror(e: c_int) -> *const c_char;
     pub fn fopen(path: *const c_char, mode: *const c_char) -> *mut FILE;
@@ -515,3 +517,25 @@ unsafe extern "C" {
     pub fn g2d_tilemap_draw(m: *const G2dTilemap, x: f32, y: f32);
     pub fn g2d_stats(quads: *mut c_int, batches: *mut c_int);
 }
+
+/// newlib's account of the heap (`mallinfo`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MallInfo {
+    /// Bytes taken from the system so far.
+    pub arena: usize,
+    pub ordblks: usize,
+    pub smblks: usize,
+    pub hblks: usize,
+    pub hblkhd: usize,
+    pub usmblks: usize,
+    pub fsmblks: usize,
+    /// Bytes in use.
+    pub uordblks: usize,
+    /// Bytes free inside `arena`.
+    pub fordblks: usize,
+    pub keepcost: usize,
+}
+
+/// `setvbuf` mode: no buffer, each write goes straight to the file.
+pub const _IONBF: c_int = 2;

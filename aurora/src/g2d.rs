@@ -46,7 +46,6 @@ pub fn texture_from_image(img: &Image) -> Result<Texture> {
 /// running. `w` and `h` are powers of two from 8 to 1024; `pixels` is `w * h`
 /// long, across then down. Drawn smoothed; `set_smooth(false)` for sharp.
 pub fn texture_from_pixels(pixels: &[Color], w: i32, h: i32) -> Result<Texture> {
-    let pow2 = |n: i32| (8..=1024).contains(&n) && n & (n - 1) == 0;
     if !pow2(w) || !pow2(h) || pixels.len() != (w * h) as usize {
         return Err(error("texture_from_pixels needs powers of two from 8 to 1024, and w * h pixels"));
     }
@@ -63,6 +62,91 @@ pub fn texture_from_pixels(pixels: &[Color], w: i32, h: i32) -> Result<Texture> 
     }
     let t = unsafe { sys::g3d_texture_from_tiled(tiled.as_ptr(), tiled.len() as u32, w as u32, h as u32, w as u32, h as u32, 0) };
     texture_from(t, || "cannot make a texture".into())
+}
+
+/// Many small pictures packed into one texture, so they draw in one run and
+/// take one texture's memory instead of a power-of-two texture each.
+///
+/// ```ignore
+/// let mut atlas = Atlas::new(512, 512)?;
+/// let hero = atlas.add_image(&Image::load("romfs:/hero.png")?).expect("atlas full");
+/// let coin = atlas.add_image(&Image::load("romfs:/coin.png")?).expect("atlas full");
+/// let tex = atlas.build()?;
+/// // f.image_part(&tex, hero, x, y);
+/// ```
+///
+/// Pictures go in rows, tallest first works best. Each gets a 1-pixel border
+/// copied from its edge, so smoothing never pulls in a neighbour.
+pub struct Atlas {
+    w: i32,
+    h: i32,
+    pixels: crate::Vec<Color>,
+    x: i32,
+    y: i32,
+    row_h: i32,
+}
+
+impl Atlas {
+    /// An empty atlas; `w` and `h` are powers of two from 8 to 1024. It takes
+    /// `w * h * 4` bytes now and the same again while `build` runs.
+    pub fn new(w: i32, h: i32) -> Result<Atlas> {
+        if !pow2(w) || !pow2(h) {
+            return Err(error("an atlas needs powers of two from 8 to 1024"));
+        }
+        let mut pixels = crate::Vec::new();
+        if pixels.try_reserve_exact((w * h) as usize).is_err() {
+            return Err(error(&format!("no memory for a {w} x {h} atlas")));
+        }
+        pixels.resize((w * h) as usize, Color(0));
+        Ok(Atlas { w, h, pixels, x: 0, y: 0, row_h: 0 })
+    }
+
+    /// Adds a picture of `w * h` pixels, across then down, and returns where
+    /// it is; None when it doesn't fit.
+    pub fn add(&mut self, pixels: &[Color], w: i32, h: i32) -> Option<Rect> {
+        if w <= 0 || h <= 0 || pixels.len() != (w * h) as usize {
+            return None;
+        }
+        let (bw, bh) = (w + 2, h + 2);
+        if self.x + bw > self.w {
+            self.x = 0;
+            self.y += self.row_h;
+            self.row_h = 0;
+        }
+        if bw > self.w || self.y + bh > self.h {
+            return None;
+        }
+        let (ox, oy) = (self.x + 1, self.y + 1);
+        for by in -1..=h {
+            let sy = by.clamp(0, h - 1);
+            for bx in -1..=w {
+                let sx = bx.clamp(0, w - 1);
+                self.pixels[((oy + by) * self.w + ox + bx) as usize] = pixels[(sy * w + sx) as usize];
+            }
+        }
+        self.x += bw;
+        self.row_h = self.row_h.max(bh);
+        Some(rect(ox, oy, w, h))
+    }
+
+    /// Adds an image; None when it doesn't fit.
+    pub fn add_image(&mut self, img: &Image) -> Option<Rect> {
+        self.add(img.pixels(), img.width(), img.height())
+    }
+
+    /// How much of the atlas is taken, from 0 to 1, counting whole rows.
+    pub fn used(&self) -> f32 {
+        (self.y + self.row_h) as f32 / self.h as f32
+    }
+
+    /// Makes the texture and frees the atlas's own pixels.
+    pub fn build(self) -> Result<Texture> {
+        texture_from_pixels(&self.pixels, self.w, self.h)
+    }
+}
+
+fn pow2(n: i32) -> bool {
+    (8..=1024).contains(&n) && n & (n - 1) == 0
 }
 
 fn texture_from(t: *mut sys::G3dTexture, what: impl FnOnce() -> crate::String) -> Result<Texture> {

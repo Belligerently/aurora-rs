@@ -128,3 +128,54 @@ pub fn app_path() -> String {
 pub fn app_dir() -> String {
     from_c(unsafe { sys::app_dir() })
 }
+
+/// The size of an app's heap: everything `Vec`, `Box`, `String`, images and
+/// textures are made in.
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024;
+
+/// How much of the app's memory is in use, in bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Heap {
+    /// In use now.
+    pub used: usize,
+    /// Not in use: the free pieces inside the heap plus what it has not yet
+    /// grown into. Free memory can be in pieces, so one request this big can
+    /// still fail.
+    pub free: usize,
+    /// The whole heap, `HEAP_SIZE`.
+    pub total: usize,
+}
+
+/// How much memory the app is using and has left.
+///
+/// ```ignore
+/// let h = system::heap();
+/// Screen::Top.print(8, 8, Font::Small, Color::WHITE, &format!("{h}")); // "3.2 MB used, 12.8 MB free"
+/// ```
+pub fn heap() -> Heap {
+    let m = unsafe { sys::mallinfo() };
+    Heap { used: m.uordblks, free: HEAP_SIZE.saturating_sub(m.arena) + m.fordblks, total: HEAP_SIZE }
+}
+
+impl core::fmt::Display for Heap {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        write!(f, "{} used, {} free", Bytes(self.used), Bytes(self.free))
+    }
+}
+
+/// A size in bytes, shown as B, KB or MB ("640 B", "48.2 KB", "3.1 MB").
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Bytes(pub usize);
+
+impl core::fmt::Display for Bytes {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        let n = self.0;
+        if n < 1024 {
+            write!(f, "{n} B")
+        } else if n < 1024 * 1024 {
+            write!(f, "{}.{} KB", n / 1024, n % 1024 * 10 / 1024)
+        } else {
+            write!(f, "{}.{} MB", n >> 20, ((n & 0xFFFFF) * 10) >> 20)
+        }
+    }
+}

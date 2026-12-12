@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.2
+
+Tools for finding out where memory goes.
+
+- `system::heap()`: memory used and free, shown as "3.2 MB used, 12.8 MB
+  free"; `system::Bytes` formats sizes the same way.
+- Running out of memory now says what the app asked for and how much was
+  left, instead of only "memory allocation of N bytes failed".
+- `log!` and `aurora::log`: lines in the app's `log.txt`, with the time and
+  memory in use, written straight to the card so they survive a crash. They
+  still work with no memory left, and panics are logged once a log exists.
+- `g2d::Atlas`: packs many small pictures into one texture, each with a
+  1-pixel edge so smoothing doesn't blend in its neighbours.
+- The tour has a Memory page for all of these.
+
 ## 0.0.1
 
 The first release.

@@ -30,6 +30,7 @@ pub mod g2d;
 pub mod g3d;
 mod gfx;
 mod input;
+pub mod log;
 pub mod math;
 pub mod music;
 pub mod net;
