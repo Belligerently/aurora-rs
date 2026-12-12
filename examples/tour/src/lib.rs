@@ -12,7 +12,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 aurora::main!(main);
 
-const PAGES: [&str; 6] = ["Drawing", "Input", "System", "Files & network", "Memory", "Controls"];
+const PAGES: [&str; 7] = ["Drawing", "Input", "System", "Files & network", "Memory", "Controls", "Server"];
+const PORT: u16 = 7777;
 const BG: Color = Color::rgb(16, 18, 24);
 const DIM: Color = Color::rgb(169, 175, 188);
 
@@ -26,6 +27,17 @@ struct Tour {
     atlas: Option<(Texture, Vec<Rect>)>,
     note: String,
     c: Controls,
+    s: Server,
+}
+
+#[derive(Default)]
+struct Server {
+    listener: Option<net::TcpListener>,
+    client: Option<(net::TcpStream, String)>,
+    pending: Vec<u8>,
+    clients: u32,
+    lines: Vec<String>,
+    error: String,
 }
 
 #[derive(Default)]
@@ -41,7 +53,7 @@ struct Controls {
 }
 
 fn main() {
-    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new(), chunks: Vec::new(), atlas: None, note: String::new(), c: Controls { sound: true, volume: 0.6, ..Default::default() } };
+    let mut t = Tour { page: 0, frames: Arc::new(AtomicU32::new(0)), paint: Vec::new(), files: Vec::new(), net: Vec::new(), chunks: Vec::new(), atlas: None, note: String::new(), c: Controls { sound: true, volume: 0.6, ..Default::default() }, s: Server::default() };
     let counter = Arc::clone(&t.frames);
     let _ = c_stick(); // turns on ZL, ZR and the C-stick on a New 3DS
     while app_loop() {
@@ -67,7 +79,13 @@ fn main() {
             2 => system_page(&t),
             3 => files_and_net(&mut t, down),
             4 => memory(&mut t, down),
-            _ => controls(&mut t.c),
+            5 => controls(&mut t.c),
+            _ => server(&mut t.s, down),
+        }
+        if t.page != 6 && t.s.listener.is_some() {
+            // The listener holds the one TCP connection, which the Files &
+            // network page needs for its HTTPS request.
+            t.s = Server::default();
         }
         top.print(10, 222, Font::Small, DIM, &format!("{} fps   START quits", fps()));
     }
@@ -340,5 +358,93 @@ fn controls(c: &mut Controls) {
     ];
     for (i, l) in lines.iter().enumerate() {
         top.print(20, 50 + i as i32 * 24, Font::Regular, Color::WHITE, l);
+    }
+}
+
+fn server(s: &mut Server, down: Keys) {
+    let ui = Ui::new(Screen::Bottom);
+    ui.clear();
+    let running = s.listener.is_some();
+    if ui.button_primary(60, 24, 200, 40, if running { "Stop server" } else { "Start server" }) || down.contains(Keys::A) {
+        if running {
+            *s = Server { clients: s.clients, ..Default::default() };
+        } else {
+            s.error.clear();
+            match net::TcpListener::bind(PORT) {
+                Ok(l) => s.listener = Some(l),
+                Err(e) => s.error = e.0,
+            }
+        }
+    }
+    if let Some(l) = &s.listener
+        && s.client.is_none()
+    {
+        match l.try_accept() {
+            Ok(Some((mut c, from))) => {
+                s.clients += 1;
+                s.lines.push(format!("{from} connected"));
+                let _ = c.write_all(b"Hello from the 3DS. Type a line and it comes back in capitals; bye ends.\n");
+                s.client = Some((c, from));
+            }
+            Ok(None) => {}
+            Err(e) => s.error = e.0,
+        }
+    }
+    let mut end = false;
+    if let Some((c, from)) = &mut s.client {
+        let mut buf = [0u8; 256];
+        match c.try_read(&mut buf) {
+            Ok(Some(0)) => {
+                s.lines.push(format!("{from} left"));
+                end = true;
+            }
+            Ok(Some(n)) => s.pending.extend_from_slice(&buf[..n]),
+            Ok(None) => {}
+            Err(e) => {
+                s.lines.push(format!("{e}"));
+                end = true;
+            }
+        }
+        while let Some(i) = s.pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = s.pending.drain(..=i).collect();
+            let text = String::from_utf8_lossy(&line).trim().to_string();
+            if text == "bye" {
+                let _ = c.write_all(b"Bye!\n");
+                s.lines.push(format!("{from} said bye"));
+                end = true;
+                break;
+            }
+            let _ = c.write_all(format!("{}\n", text.to_uppercase()).as_bytes());
+            s.lines.push(format!("> {text}"));
+        }
+    }
+    if end {
+        s.client = None;
+        s.pending.clear();
+    }
+    let n = s.lines.len();
+    if n > 7 {
+        s.lines.drain(..n - 7);
+    }
+
+    let state = match (&s.listener, &s.client) {
+        (None, _) => "Not listening".into(),
+        (Some(_), None) => format!("Waiting on port {PORT}"),
+        (Some(_), Some((_, from))) => format!("{from} is connected"),
+    };
+    ui.centered(84, Font::Regular, &state);
+    ui.centered(108, Font::Small, &format!("{} client{} so far", s.clients, if s.clients == 1 { "" } else { "s" }));
+    if !s.error.is_empty() {
+        for (i, l) in ui::wrap(&s.error, Font::Small, 288).iter().enumerate() {
+            ui.centered(136 + i as i32 * 14, Font::Small, l);
+        }
+    }
+
+    let top = Screen::Top;
+    let addr = net::address().unwrap_or_else(|| "(joins Wi-Fi when started)".into());
+    top.print(20, 46, Font::Regular, Color::WHITE, "A or the button: start or stop listening");
+    top.print(20, 68, Font::Regular, system::accent(), &format!("nc {addr} {PORT}"));
+    for (i, l) in s.lines.iter().enumerate() {
+        top.print(20, 96 + i as i32 * 17, Font::Small, Color::WHITE, l);
     }
 }

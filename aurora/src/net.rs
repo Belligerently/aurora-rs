@@ -341,20 +341,84 @@ impl TcpStream {
     }
 }
 
-/// Waits for one connection on `port` and returns it.
+/// A port that waits for connections, for a server.
+///
+/// AuroraOS gives an app one TCP connection at a time, so a listener takes
+/// one client at a time too: while an accepted [`TcpStream`] is open nobody
+/// else can connect, and the listener waits again once it is dropped. The
+/// port stays the app's in between. Closed when dropped.
+///
+/// ```no_run
+/// let server = aurora::net::TcpListener::bind(2222)?;
+/// aurora::app_loop(|| {
+///     if let Ok(Some((mut client, from))) = server.try_accept() {
+///         aurora::println!("{from} connected");
+///         client.write_all(b"hello\n").ok();
+///     }
+///     true
+/// });
+/// # Ok::<(), aurora::Error>(())
+/// ```
+pub struct TcpListener {
+    fd: Fd,
+    port: u16,
+}
+
+impl TcpListener {
+    /// Starts listening on `port`. Joins Wi-Fi first if the console is not
+    /// on it yet. Needs ARM11 core 127 or later.
+    pub fn bind(port: u16) -> Result<TcpListener> {
+        let fd = Fd::new(sys::SOCK_STREAM)?;
+        let addr = sys::sockaddr_in { sin_family: sys::AF_INET as u16, sin_port: port.to_be(), sin_addr: 0, sin_zero: [0; 8] };
+        c_call(|| format!("cannot listen on port {port}"), || {
+            (unsafe { sys::bind(fd.0, &addr, ADDR_LEN) } == 0 && unsafe { sys::listen(fd.0, 1) } == 0).then_some(())
+        })?;
+        Ok(TcpListener { fd, port })
+    }
+    /// The port it listens on.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+    /// Waits for the next client and returns its connection and address.
+    /// The screens, sound and touch keep working meanwhile, and HOME still
+    /// leaves the app.
+    pub fn accept(&self) -> Result<(TcpStream, String)> {
+        loop {
+            match self.take() {
+                Err(e) if e == sys::ECONNABORTED => continue,
+                r => return r.map_err(|e| Error(format!("no connection came: {}", from_c(unsafe { sys::strerror(e) })))),
+            }
+        }
+    }
+    /// The next client if one has connected, without waiting: None when
+    /// nobody has, or while an accepted connection is still open.
+    pub fn try_accept(&self) -> Result<Option<(TcpStream, String)>> {
+        let flags = unsafe { sys::fcntl(self.fd.0, sys::F_GETFL) };
+        unsafe { sys::fcntl(self.fd.0, sys::F_SETFL, flags | sys::O_NONBLOCK) };
+        let r = self.take();
+        unsafe { sys::fcntl(self.fd.0, sys::F_SETFL, flags & !sys::O_NONBLOCK) };
+        match r {
+            Ok(c) => Ok(Some(c)),
+            Err(sys::EAGAIN | sys::ECONNABORTED) => Ok(None),
+            Err(e) => Err(Error(format!("cannot take the connection: {}", from_c(unsafe { sys::strerror(e) })))),
+        }
+    }
+    fn take(&self) -> core::result::Result<(TcpStream, String), c_int> {
+        let mut peer = sys::sockaddr_in { sin_family: 0, sin_port: 0, sin_addr: 0, sin_zero: [0; 8] };
+        let mut len = ADDR_LEN;
+        unsafe { *sys::__errno() = 0 };
+        let c = unsafe { sys::accept(self.fd.0, &mut peer, &mut len) };
+        if c < 0 {
+            return Err(unsafe { *sys::__errno() });
+        }
+        Ok((TcpStream(Fd(c)), ip_text(&peer).0))
+    }
+}
+
+/// Waits for one connection on `port` and returns it, then stops
+/// listening. [`TcpListener`] keeps the port for more.
 pub fn accept_one(port: u16) -> Result<(TcpStream, String)> {
-    let fd = Fd::new(sys::SOCK_STREAM)?;
-    let addr = sys::sockaddr_in { sin_family: sys::AF_INET as u16, sin_port: port.to_be(), sin_addr: 0, sin_zero: [0; 8] };
-    c_call(|| format!("cannot listen on port {port}"), || {
-        (unsafe { sys::bind(fd.0, &addr, ADDR_LEN) } == 0 && unsafe { sys::listen(fd.0, 1) } == 0).then_some(())
-    })?;
-    let mut peer = sys::sockaddr_in { sin_family: 0, sin_port: 0, sin_addr: 0, sin_zero: [0; 8] };
-    let mut len = ADDR_LEN;
-    let c = c_call(|| "no connection came".into(), || {
-        let c = unsafe { sys::accept(fd.0, &mut peer, &mut len) };
-        (c >= 0).then_some(Fd(c))
-    })?;
-    Ok((TcpStream(c), ip_text(&peer).0))
+    TcpListener::bind(port)?.accept()
 }
 
 /// A UDP socket. One UDP port at a time. Closed when dropped.
