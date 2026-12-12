@@ -44,7 +44,7 @@ A panic shows its message and where it happened, then waits for A.
 | `aurora::net` | joining Wi-Fi, `resolve`, `ping`, HTTP and HTTPS `get`/`post`/`request`, `download` of any size with progress, `Stream` for big replies, `TcpStream`, `TcpListener` for a server, `UdpSocket` |
 | `aurora::system` | the date and time, the battery, Old or New 3DS, the user's name, language and accent colour, power off and reboot, the app's folder, memory used and free (`heap()`) |
 | `aurora::log` | `log!` lines in the app's `log.txt` that survive a crash |
-| `aurora::ui` | ready-made controls on the bottom screen in a light or dark `Theme`: buttons, toggles, tabs, a slider, a progress bar, a scrolling `List`, and `message()` boxes |
+| `aurora::ui` | ready-made controls on the bottom screen in a light or dark `Theme`: buttons, toggles, tabs, a slider, a progress bar, a scrolling `List`, `message()` boxes, and a `keyboard()` for text, passwords and numbers |
 | `aurora::g3d` | 3D on the top screen: `Mesh` (cubes, boxes, planes, spheres, your own triangles), glTF and .g3d `Model`s with their nodes, `Animator` for skins and clips, `Texture`s and render targets, light, a HUD on top, stereoscopic 3D, and collision (`World` rays, ground, and a walking `Body`) |
 | `aurora::g2d` | 2D drawn by the GPU on either screen: images, `Atlas`es, `Sprite`s that turn, scale, flip and tint, `Sheet`s and `Anim`s, `Tilemap`s, layers, additive blending, a scrolling and zooming camera, shapes and text |
 | `aurora::math` | `Vec3`, `Mat4`, and `sin`, `cos`, `sqrt` and the other float functions `core` leaves out |
@@ -69,12 +69,12 @@ frame.end()?;
 yet: video, JSON and Aurora Menu plugins; `aurora::sys` is the way to them
 until then.
 
-**Versions.** The current release is **0.0.4**; the SDK grows a step at a
+**Versions.** The current release is **0.0.5**; the SDK grows a step at a
 time, and what changed in each is in [CHANGELOG.md](CHANGELOG.md). A new app
 depends on the release it was made with:
 
 ```toml
-aurora = { git = "https://github.com/Belligerently/aurora-rs", tag = "v0.0.4" }
+aurora = { git = "https://github.com/Belligerently/aurora-rs", tag = "v0.0.5" }
 ```
 
 Change the tag to move an app to a newer release, then run `cargo update -p aurora`.
@@ -109,7 +109,8 @@ Three examples:
   buttons, Circle Pad, C-stick and touchscreen, the system, files and the
   network (writing, reading and listing files, joining Wi-Fi, a ping and an
   HTTPS request), memory (the heap, the log, an atlas, and running out), and the ready-made
-  controls (buttons, toggles, tabs, a slider, a list and message boxes), and a
+  controls (buttons, toggles, tabs, a slider, a list, message boxes and the
+  keyboard), and a
   server on port 7777 that `nc` from a computer can talk to.
 - `examples/gpu` walks a ball round a 3D world of crates (it collides and
   climbs) with a HUD and a label that follows the pyramid, while the bottom

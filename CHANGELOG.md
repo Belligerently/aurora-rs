@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.5
+
+An on-screen keyboard.
+
+- `ui::keyboard(prompt, text, kind)`: asks for text on the bottom screen and
+  returns it when Done (or START) is pressed, or None for Cancel.
+  `ui::keyboard_with` takes a theme and a longest length too.
+- `ui::Kind::Text` has letters, a `123` page and a `#+=` page; shift is for
+  one letter, and a double tap keeps capitals on. `Kind::Password` shows
+  stars, with the last letter typed for a moment. `Kind::Number` is a large
+  pad of digits, `.` and `-`.
+- B deletes, and holding it or the delete key keeps deleting.
+- The tour's Controls page has a Keys tab for all of these.
+
 ## 0.0.4
 
 Servers.
