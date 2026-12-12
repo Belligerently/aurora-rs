@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.4
+
+Servers.
+
+- `net::TcpListener`: `bind(port)` keeps a port open between clients;
+  `try_accept()` returns a client or nothing without waiting, so the screens
+  keep going, and `accept()` waits for one. AuroraOS has one TCP connection
+  at a time, so it takes one client at a time and listens again once that
+  client's connection is dropped.
+- `net::accept_one` uses it, and stops listening after its one client.
+- The tour has a Server page: start it, run `nc <3DS address> 7777` on a
+  computer, and lines come back in capitals.
+
 ## 0.0.3
 
 Ready-made controls for the bottom screen.

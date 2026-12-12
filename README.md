@@ -41,7 +41,7 @@ A panic shows its message and where it happened, then waits for A.
 | `aurora::fs` | `read`, `write`, `read_to_string`, `read_dir`, `create_dir`, `remove_file`, `remove_dir`, `rename`, `exists`, and `File` for a piece at a time, on the SD card and in romfs |
 | `aurora::sound` | `Sound::load("romfs:/jump.wav")`, `play()`, `play_volume()`, a looping music voice |
 | `aurora::music` | streamed `.qoa` songs: play, pause, fade, seek, loop points |
-| `aurora::net` | joining Wi-Fi, `resolve`, `ping`, HTTP and HTTPS `get`/`post`/`request`, `download` of any size with progress, `Stream` for big replies, `TcpStream`, `accept_one`, `UdpSocket` |
+| `aurora::net` | joining Wi-Fi, `resolve`, `ping`, HTTP and HTTPS `get`/`post`/`request`, `download` of any size with progress, `Stream` for big replies, `TcpStream`, `TcpListener` for a server, `UdpSocket` |
 | `aurora::system` | the date and time, the battery, Old or New 3DS, the user's name, language and accent colour, power off and reboot, the app's folder, memory used and free (`heap()`) |
 | `aurora::log` | `log!` lines in the app's `log.txt` that survive a crash |
 | `aurora::ui` | ready-made controls on the bottom screen in a light or dark `Theme`: buttons, toggles, tabs, a slider, a progress bar, a scrolling `List`, and `message()` boxes |
@@ -69,12 +69,12 @@ frame.end()?;
 yet: video, JSON and Aurora Menu plugins; `aurora::sys` is the way to them
 until then.
 
-**Versions.** The current release is **0.0.3**; the SDK grows a step at a
+**Versions.** The current release is **0.0.4**; the SDK grows a step at a
 time, and what changed in each is in [CHANGELOG.md](CHANGELOG.md). A new app
 depends on the release it was made with:
 
 ```toml
-aurora = { git = "https://github.com/Belligerently/aurora-rs", tag = "v0.0.3" }
+aurora = { git = "https://github.com/Belligerently/aurora-rs", tag = "v0.0.4" }
 ```
 
 Change the tag to move an app to a newer release, then run `cargo update -p aurora`.
@@ -105,11 +105,12 @@ Three examples:
 
 - `examples/hello` bounces a square, shows the buttons you hold, and panics
   on SELECT so you can see what that looks like.
-- `examples/tour` has six pages (L and R): drawing with the stylus, the
+- `examples/tour` has seven pages (L and R): drawing with the stylus, the
   buttons, Circle Pad, C-stick and touchscreen, the system, files and the
   network (writing, reading and listing files, joining Wi-Fi, a ping and an
   HTTPS request), memory (the heap, the log, an atlas, and running out), and the ready-made
-  controls (buttons, toggles, tabs, a slider, a list and message boxes).
+  controls (buttons, toggles, tabs, a slider, a list and message boxes), and a
+  server on port 7777 that `nc` from a computer can talk to.
 - `examples/gpu` walks a ball round a 3D world of crates (it collides and
   climbs) with a HUD and a label that follows the pyramid, while the bottom
   screen bounces hundreds of GPU sprites over a tilemap and sets off
