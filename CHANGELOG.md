@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.3
+
+Ready-made controls for the bottom screen.
+
+- `aurora::ui`: `Ui` draws buttons, toggles, tabs, a slider and a progress
+  bar, and works them with the stylus, in a `Theme` (the dark system one or
+  a light one, both following the user's accent colour).
+- `ui::List`: a scrolling list you tap, drag or move through with Up, Down
+  and A, with a scrollbar.
+- `ui::message()`: a box over the dimmed screen with a title, wrapped text
+  and up to three buttons; A picks the first and B the last.
+- The tour has a Controls page for all of these.
+
 ## 0.0.2
 
 Tools for finding out where memory goes.

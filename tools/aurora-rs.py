@@ -13,7 +13,7 @@ from pathlib import Path
 
 TARGET = "armv5te-unknown-linux-gnueabi"
 REPO = "https://github.com/Belligerently/aurora-rs"
-TAG = "v0.0.2"   # the release new apps depend on
+TAG = "v0.0.3"   # the release new apps depend on
 
 CARGO_TOML = """\
 [package]
